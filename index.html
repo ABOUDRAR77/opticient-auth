@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Opticient</title>
+<link rel="icon" href="favicon.png">
+<style>
+  :root { --navy:#172B4D; --teal:#0E9384; --muted:#64748B; --bg:#F6F8FB; --red:#B91C1C; --redbg:#FEF2F2; --green:#15803D; --greenbg:#ECFDF3; --border:#DCE3EA; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--bg);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--navy); padding:24px; }
+  .card { width:100%; max-width:440px; background:#fff; border:1px solid var(--border); border-radius:16px; padding:32px 28px; text-align:center; }
+  .icon { width:72px; height:72px; border-radius:36px; margin:0 auto 16px; display:flex; align-items:center; justify-content:center; font-size:36px; }
+  .ok { background:var(--greenbg); color:var(--green); }
+  .err { background:var(--redbg); color:var(--red); }
+  .info { background:#E8F7F5; color:var(--teal); }
+  h1 { font-size:24px; margin:0 0 12px; }
+  p { font-size:17px; color:var(--muted); line-height:1.5; margin:0 0 12px; }
+  label { display:block; text-align:left; font-weight:600; margin:16px 0 6px; }
+  input { width:100%; font-size:17px; padding:12px 14px; border:1px solid var(--border); border-radius:12px; }
+  button { margin-top:20px; width:100%; font-size:17px; font-weight:700; padding:14px; border:0; border-radius:12px; background:var(--teal); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:default; }
+  .msg { margin-top:12px; font-size:15px; }
+  .brand { margin-top:24px; font-size:13px; color:#94A3B8; }
+</style>
+</head>
+<body>
+<main class="card" id="card"></main>
+<script>
+  // Page de retour des liens envoyés par Supabase (confirmation d'e-mail, mot de passe oublié).
+  // Clé publique « anon » : déjà présente dans l'application, elle ne donne accès à aucune donnée.
+  var SUPABASE_URL = "https://nprprjwcibwdpjpupqxl.supabase.co";
+  var ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5wcnByandjaWJ3ZHBqcHVwcXhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4ODE1ODgsImV4cCI6MjExMTQ1NzU4OH0.tXe3UpLU8dKKr4GuizEUp959pfHCKEZ1iHFPpdLg9JI";
+
+  var card = document.getElementById('card');
+  var p = new URLSearchParams((location.hash || '').replace(/^#/, '') || location.search.replace(/^\?/, ''));
+  history.replaceState(null, '', location.pathname); // retire les jetons de la barre d'adresse
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function show(kind, symbol, title, lines, extra) {
+    card.innerHTML = '<div class="icon ' + kind + '">' + symbol + '</div><h1>' + esc(title) + '</h1>' +
+      lines.map(function (l) { return '<p>' + esc(l) + '</p>'; }).join('') + (extra || '') +
+      '<div class="brand">Opticient</div>';
+  }
+
+  var error = p.get('error_description') || p.get('error');
+  var code = p.get('error_code');
+  var type = p.get('type');
+  var token = p.get('access_token');
+  var message = p.get('message');
+
+  if (error) {
+    if (code === 'otp_expired' || /invalid or has expired/i.test(error)) {
+      show('err', '!', 'Lien déjà utilisé ou expiré',
+        ['Ce lien a déjà servi (un lien ne fonctionne qu’une seule fois) ou il a expiré.',
+         'Si vous changiez votre e-mail : vérifiez dans l’application, le changement est peut-être déjà fait. Sinon, refaites la demande depuis l’application.']);
+    } else {
+      show('err', '!', 'Le lien n’a pas fonctionné', [error, 'Refaites la demande depuis l’application.']);
+    }
+  } else if (message) {
+    show('info', '1/2', 'Première confirmation acceptée',
+      ['Ouvrez maintenant l’e-mail envoyé à l’autre adresse et cliquez une seule fois sur son lien.']);
+  } else if (token && type === 'recovery') {
+    show('info', '🔑', 'Nouveau mot de passe', ['Choisissez le nouveau mot de passe de votre compte Opticient.'],
+      '<form id="f"><label for="a">Nouveau mot de passe</label><input id="a" type="password" autocomplete="new-password" minlength="6" required>' +
+      '<label for="b">Confirmer</label><input id="b" type="password" autocomplete="new-password" minlength="6" required>' +
+      '<button id="go" type="submit">Enregistrer</button><div class="msg" id="m"></div></form>');
+    document.getElementById('f').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var a = document.getElementById('a').value, b = document.getElementById('b').value, m = document.getElementById('m');
+      if (a.length < 6) { m.style.color = 'var(--red)'; m.textContent = 'Au moins 6 caractères.'; return; }
+      if (a !== b) { m.style.color = 'var(--red)'; m.textContent = 'Les deux mots de passe ne sont pas identiques.'; return; }
+      var go = document.getElementById('go'); go.disabled = true; m.textContent = '';
+      fetch(SUPABASE_URL + '/auth/v1/user', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', apikey: ANON_KEY, Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ password: a })
+      }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (res) {
+          if (res.ok) {
+            show('ok', '✓', 'Mot de passe changé', ['Retournez dans l’application et connectez-vous avec le nouveau mot de passe.']);
+          } else {
+            go.disabled = false; m.style.color = 'var(--red)';
+            var t = (res.j && (res.j.msg || res.j.message || res.j.error_description)) || 'Erreur';
+            m.textContent = /different from the old/i.test(t) ? 'Le nouveau mot de passe doit être différent de l’ancien.' : t;
+          }
+        })
+        .catch(function () { go.disabled = false; m.style.color = 'var(--red)'; m.textContent = 'Pas de connexion Internet.'; });
+    });
+  } else if (token || type === 'email_change' || type === 'signup') {
+    show('ok', '✓', 'Adresse e-mail confirmée', ['C’est fait. Vous pouvez fermer cette page et retourner dans l’application Opticient.']);
+  } else {
+    show('info', 'O', 'Opticient', ['Cette page sert à confirmer les e-mails envoyés par l’application. Vous pouvez la fermer.']);
+  }
+</script>
+</body>
+</html>
